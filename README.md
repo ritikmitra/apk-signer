@@ -52,9 +52,18 @@ base64 -i release.jks     # macOS
 | `key-alias`           | yes      |          | Alias of the key to sign with                      |
 | `key-password`        | yes      |          | Key password                                       |
 | `sdk-version`         | no       | `12.0`   | Android command-line tools version                 |
-| `build-tools-version` | no       | `33.0.2` | Android build-tools version                        |
+| `build-tools-version` | no       | `36.0.0` | Android build-tools version                        |
 
 Supported `sdk-version` values: `7.0`, `8.0`, `9.0`, `10.0`, `11.0`, `12.0`, `13.0`, `16.0`, `20.0`.
+
+### 16 KB page sizes
+
+Google Play requires apps with native code that target Android 15 or later to support 16 KB memory pages.
+With `build-tools-version` 35.0.0 or later, which includes the default, the action aligns uncompressed
+native libraries (`.so` files) in the APK to 16 KB. Older versions align to 4 KB and print a warning.
+
+The libraries themselves must also be built for 16 KB pages, which signing cannot change. See
+[Android's guide](https://developer.android.com/guide/practices/page-sizes).
 
 ## Outputs
 
@@ -81,6 +90,10 @@ git push origin v1.2.3
 
 Pushing the tag publishes the GitHub release and moves `v1` to it. Nothing is published from a branch,
 and versions are always tags, never branches.
+
+## Security
+
+See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
 
 ## License
 

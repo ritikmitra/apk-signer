@@ -16,6 +16,11 @@ mkdir -p "$lib_dir/lib/arm64-v8a"
 head -c 20000 /dev/zero > "$lib_dir/lib/arm64-v8a/libfixture.so"
 (cd "$lib_dir" && zip -q -0 "$OLDPWD/unsigned.apk" lib/arm64-v8a/libfixture.so)
 
+if "$build_tools/zipalign" -c -P 16 4 unsigned.apk; then
+  echo "::error::The fixture is already aligned to 16 KB, so it cannot test alignment"
+  exit 1
+fi
+
 # Two keys, to prove that key-alias is honoured.
 for alias in decoy release; do
   keytool -genkeypair -keystore "$RUNNER_TEMP/test.jks" -storepass "$STORE_PASSWORD" \

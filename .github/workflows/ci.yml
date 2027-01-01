@@ -67,7 +67,7 @@ jobs:
 
       - name: Sign APK
         id: sign
-        uses: ./
+        uses: $/
         with:
           apk-path: unsigned.apk
           keystore-base64: ${{ steps.fixture.outputs.keystore }}

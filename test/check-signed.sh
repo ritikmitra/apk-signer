@@ -14,9 +14,12 @@ expect() {
   grep -Eq "$1" <<< "$report" || { echo "::error::Expected '$1' in the apksigner report"; exit 1; }
 }
 expect "CN=release"
-expect "v2 scheme.*: true"
+# apksigner only checks the schemes that the supported Android versions rely on:
+# v3 from Android 9 (API 28), v2 from Android 7 (API 24), v1 before that.
 expect "v3 scheme.*: true"
-# Android 6 and older only understand v1 signatures.
+if [ "$min_sdk" -lt 28 ]; then
+  expect "v2 scheme.*: true"
+fi
 if [ "$min_sdk" -lt 24 ]; then
   expect "v1 scheme.*: true"
 fi

@@ -5,7 +5,7 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
-  # Weekly, to notice changes at Google or in the runner image before users do.
+  # Weekly, to notice changes at Google or in the runner images before users do.
   schedule:
     - cron: "17 4 * * 1"
 
@@ -16,91 +16,68 @@ concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
-defaults:
-  run:
-    shell: bash
-
-env:
-  STORE_PASSWORD: throwaway-password
-
 jobs:
-  lint:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: shellcheck entrypoint.sh test/*.sh
-      # DL3008 wants pinned apt versions, which Ubuntu removes from its mirrors on each update.
-      - run: docker run --rm -i hadolint/hadolint@sha256:e80362ee79847a065ac8055b4142aaaf6cc49e1105bef45ffc0347c69fc2bacb hadolint --ignore DL3008 - < Dockerfile
-
-  sign:
-    name: sign (build-tools ${{ matrix.build-tools }}, minSdk ${{ matrix.min-sdk }})
-    runs-on: ubuntu-latest
+  # Every build-tools version with every minSdk, all features and all failures.
+  test:
     strategy:
       fail-fast: false
-      # Every build-tools major with one minSdk, then every signature scheme range with the default.
       matrix:
-        build-tools: ["33.0.2", "34.0.0", "35.0.1", "36.0.0", "37.0.0"]
-        min-sdk: [24]
-        include:
-          - { build-tools: "36.0.0", min-sdk: 21 }
-          - { build-tools: "36.0.0", min-sdk: 28 }
-          - { build-tools: "36.0.0", min-sdk: 33 }
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      # Real Android builds run this first, and it leaks a host JAVA_HOME into the container.
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          distribution: temurin
-          java-version: "17"
+          node-version: "24" # the version that runs the action
+      - run: node --test --test-reporter=spec test/action.test.mjs
 
-      # Generated on each run, so CI needs no secrets and also works on pull requests from forks.
-      - name: Create test APK and keystore
-        id: fixture
-        env:
-          MIN_SDK: ${{ matrix.min-sdk }}
-        run: bash test/create-fixture.sh "$MIN_SDK"
-
-      - name: Sign APK
-        id: sign
+  # The action as a real workflow uses it: inputs, outputs and the runner's own Node.js.
+  workflow:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - id: fixture
+        run: node test/workflow.mjs create
+      - id: sign
         uses: $/
         with:
-          apk-path: unsigned.apk
+          files: |
+            build/*.apk
+            build/*.aab
           keystore-base64: ${{ steps.fixture.outputs.keystore }}
-          keystore-password: ${{ env.STORE_PASSWORD }}
+          keystore-password: ${{ steps.fixture.outputs.password }}
           key-alias: release
-          key-password: ${{ env.STORE_PASSWORD }}
-          build-tools-version: ${{ matrix.build-tools }}
-
-      - name: Check the signed APK
+      - run: node test/workflow.mjs check
         env:
-          BUILD_TOOLS: ${{ steps.fixture.outputs.build-tools }}
-          SIGNED_APK: ${{ steps.sign.outputs.signedReleaseFile }}
-          MIN_SDK: ${{ matrix.min-sdk }}
-          VERSION: ${{ matrix.build-tools }}
-        run: bash test/check-signed.sh "$SIGNED_APK" "$MIN_SDK" "$VERSION"
+          SIGNED_FILES: ${{ steps.sign.outputs.signed-files }}
+          CERTIFICATE: ${{ steps.sign.outputs.certificate-sha256 }}
 
-  failures:
+  benchmark:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: docker build --quiet --tag apk-signer .
-      - id: fixture
-        run: bash test/create-fixture.sh 24
-      - env:
-          KEYSTORE_BASE64: ${{ steps.fixture.outputs.keystore }}
-        run: bash test/check-failures.sh apk-signer
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - run: node test/benchmark.mjs
 
   # One stable name to use as the required check, whatever the matrix contains.
   ci-passed:
     if: always()
-    needs: [lint, sign, failures]
+    needs: [test, workflow, benchmark]
     runs-on: ubuntu-latest
     steps:
       - env:

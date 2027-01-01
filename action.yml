@@ -1,13 +1,13 @@
 name: "Sign Android APK"
-description: "Align, sign and verify an Android APK using a base64-encoded keystore"
+description: "Align, sign and verify Android APKs and app bundles (AAB), without Docker"
 author: "Ritik Mitra"
 branding:
   icon: lock
   color: white
 
 inputs:
-  apk-path:
-    description: "Path to the APK to sign, relative to the workspace"
+  files:
+    description: "APKs and AABs to sign: paths, folders or glob patterns, one per line"
     required: true
   keystore-base64:
     description: "Base64-encoded keystore"
@@ -19,30 +19,31 @@ inputs:
     description: "Alias of the key to sign with"
     required: true
   key-password:
-    description: "Password for the key"
-    required: true
-  sdk-version:
-    description: "Android command-line tools version (short version, e.g. 12.0)"
+    description: "Password for the key. Defaults to the keystore password"
     required: false
-    default: "12.0"
   build-tools-version:
-    description: "Android build-tools version. 35.0.0 or later is needed for 16 KB alignment"
+    description: "Android build-tools version: exact (36.0.0), newest of a major version (36), or latest"
     required: false
     default: "36.0.0"
+  output-dir:
+    description: "Folder for the signed files"
+    required: false
+    default: "signed"
+  output-name:
+    description: "File name for the signed file. Only when signing a single file"
+    required: false
+  expected-certificate-sha256:
+    description: "Fail unless the signing certificate has this SHA-256 fingerprint"
+    required: false
 
 outputs:
-  signedReleaseFile:
-    description: "Path to the signed APK, relative to the workspace"
+  signed-files:
+    description: "Paths of all signed files, one per line, relative to the workspace"
+  signed-file:
+    description: "Path of the signed file. Empty when several files were signed"
+  certificate-sha256:
+    description: "SHA-256 fingerprint of the signing certificate"
 
 runs:
-  using: "docker"
-  image: "Dockerfile"
-  # Passed as environment variables, not args, so secrets stay off the command line.
-  env:
-    APK_PATH: ${{ inputs.apk-path }}
-    KEYSTORE_BASE64: ${{ inputs.keystore-base64 }}
-    KEYSTORE_PASSWORD: ${{ inputs.keystore-password }}
-    KEY_ALIAS: ${{ inputs.key-alias }}
-    KEY_PASSWORD: ${{ inputs.key-password }}
-    SDK_VERSION: ${{ inputs.sdk-version }}
-    BUILD_TOOLS_VERSION: ${{ inputs.build-tools-version }}
+  using: "node24"
+  main: "src/main.mjs"

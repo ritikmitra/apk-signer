@@ -1,4 +1,3 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.example.fixture">
-  <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="33" />
-  <application android:hasCode="false" />
+  <application android:extractNativeLibs="false" android:hasCode="false" />
 </manifest>

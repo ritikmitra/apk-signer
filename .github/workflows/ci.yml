@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: shellcheck entrypoint.sh
+
+  test:
+    runs-on: ubuntu-latest
+    env:
+      STORE_PASSWORD: throwaway-password
+    steps:
+      - uses: actions/checkout@v7
+
+      # Real Android builds run this first, and it leaks a host JAVA_HOME into the container.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # Generated on each run, so CI needs no secrets and also works on pull requests from forks.
+      # The keystore holds two keys to prove that key-alias is honoured.
+      - name: Create test APK and keystore
+        id: fixture
+        run: |
+          build_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -n 1)
+          android_jar=$(find "$ANDROID_HOME/platforms" -name android.jar | sort -V | tail -n 1)
+          "$build_tools/aapt2" link --manifest test/AndroidManifest.xml -I "$android_jar" -o unsigned.apk
+
+          for alias in decoy release; do
+            keytool -genkeypair -keystore "$RUNNER_TEMP/test.jks" -storepass "$STORE_PASSWORD" \
+              -alias "$alias" -dname "CN=$alias" -keyalg RSA -keysize 2048 -validity 1
+          done
+
+          echo "keystore=$(base64 -w 0 "$RUNNER_TEMP/test.jks")" >> "$GITHUB_OUTPUT"
+          echo "apksigner=$build_tools/apksigner" >> "$GITHUB_OUTPUT"
+
+      - name: Sign APK
+        id: sign
+        uses: ./
+        with:
+          apk-path: unsigned.apk
+          keystore-base64: ${{ steps.fixture.outputs.keystore }}
+          keystore-password: ${{ env.STORE_PASSWORD }}
+          key-alias: release
+          key-password: ${{ env.STORE_PASSWORD }}
+
+      - name: Check the signed APK
+        env:
+          APKSIGNER: ${{ steps.fixture.outputs.apksigner }}
+          SIGNED_APK: ${{ steps.sign.outputs.signedReleaseFile }}
+        run: |
+          "$APKSIGNER" verify --print-certs "$SIGNED_APK" | tee certs.txt
+          grep -q "CN=release" certs.txt
+          test -O "$SIGNED_APK"
+          test ! -e keystore.jks

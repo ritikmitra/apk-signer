@@ -31,7 +31,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24" # the version that runs the action
-      - run: node --test --test-reporter=spec
+      - run: node --test --test-reporter=spec test/action.test.mjs
 
   # The action as a real workflow uses it: inputs, outputs and the runner's own Node.js.
   workflow:
@@ -73,10 +73,6 @@ jobs:
         with:
           node-version: "24"
       - run: node test/benchmark.mjs
-      # TEMPORARY experiment
-      - run: |
-          for o in "-XX:TieredStopAtLevel=1" "-XX:+UseSerialGC" "-XX:+UseSerialGC -XX:TieredStopAtLevel=1"; do
-            echo "##### $o"; JAVA_TOOL_OPTIONS="$o" GITHUB_STEP_SUMMARY= node test/benchmark.mjs; done
 
   # One stable name to use as the required check, whatever the matrix contains.
   ci-passed:

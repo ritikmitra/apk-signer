@@ -1,6 +1,6 @@
 // Builds throwaway APKs, app bundles and keystores, so that tests need no secrets or binary files.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -36,8 +36,7 @@ export function createApk(file, { minSdk = 24, content = Buffer.alloc(20_000) } 
   writeFileSync(path.join(temp, "lib", "arm64-v8a", "libfixture.so"), content);
   call(javaTool("jar"), ["uf0M", apk, "-C", temp, "lib/arm64-v8a/libfixture.so"]);
   mkdirSync(path.dirname(file), { recursive: true });
-  rmSync(file, { force: true });
-  renameSync(apk, file);
+  copyFileSync(apk, file);
   rmSync(temp, { recursive: true });
 }
 

@@ -1,1 +1,2 @@
-test/app-release.apk filter=lfs diff=lfs merge=lfs -text
+# The action runs in a Linux container, so files must keep LF endings on Windows too.
+* text=auto eol=lf

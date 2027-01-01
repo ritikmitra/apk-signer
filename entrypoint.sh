@@ -1,16 +1,24 @@
-#!/bin/bash
+#!/usr/bin/env bash
 set -euo pipefail
 
-APK_PATH="$1"
-KEYSTORE_BASE64="$2"
-KEYSTORE_PASSWORD="$3"
-KEY_ALIAS="$4"
-KEY_PASSWORD="$5"
-SDK_SHORT_VERSION="${6:-12.0}"
-BUILD_TOOLS_VERSION="${7:-33.0.2}"
+fail() {
+  echo "::error::$1"
+  exit 1
+}
 
-# Version table
-declare -A sdk_versions=(
+# GitHub does not enforce `required: true`, so an unset secret arrives as an empty string.
+[ -n "${APK_PATH:-}" ] || fail "Input 'apk-path' is required"
+[ -n "${KEYSTORE_BASE64:-}" ] || fail "Input 'keystore-base64' is required"
+[ -n "${KEYSTORE_PASSWORD:-}" ] || fail "Input 'keystore-password' is required"
+[ -n "${KEY_ALIAS:-}" ] || fail "Input 'key-alias' is required"
+[ -n "${KEY_PASSWORD:-}" ] || fail "Input 'key-password' is required"
+[ -f "$APK_PATH" ] || fail "APK not found: $APK_PATH"
+
+SDK_VERSION="${SDK_VERSION:-12.0}"
+BUILD_TOOLS_VERSION="${BUILD_TOOLS_VERSION:-33.0.2}"
+
+# Command-line tools short version -> download revision
+declare -A sdk_revisions=(
   ["20.0"]="14742923"
   ["16.0"]="12266719"
   ["13.0"]="11479570"
@@ -21,72 +29,59 @@ declare -A sdk_versions=(
   ["8.0"]="9123335"
   ["7.0"]="8512546"
 )
+SDK_REVISION="${sdk_revisions[$SDK_VERSION]:-}"
+[ -n "$SDK_REVISION" ] || fail "Unknown sdk-version '$SDK_VERSION'. Supported: ${!sdk_revisions[*]}"
 
-SDK_REVISION=${sdk_versions[$SDK_SHORT_VERSION]:-}
+# Steps such as setup-java export host paths that do not exist in this container.
+export JAVA_HOME=/opt/java/openjdk
+export ANDROID_HOME=/opt/android-sdk
+unset ANDROID_SDK_ROOT
 
-if [ -z "$SDK_REVISION" ]; then
-  echo "Error: Unknown SDK version $SDK_SHORT_VERSION"
-  exit 1
-fi
+# The keystore stays out of the workspace so that it can never end up in an artifact.
+WORK_DIR="$(mktemp -d)"
+trap 'rm -rf "$WORK_DIR"' EXIT
 
-# Use consistent SDK location
-export ANDROID_HOME="$HOME/Android/Sdk"
-mkdir -p "$ANDROID_HOME"
+echo "::group::Install build-tools $BUILD_TOOLS_VERSION (command-line tools $SDK_VERSION)"
+wget -q "https://dl.google.com/android/repository/commandlinetools-linux-${SDK_REVISION}_latest.zip" \
+  -O "$WORK_DIR/cmdline-tools.zip"
+unzip -q "$WORK_DIR/cmdline-tools.zip" -d "$WORK_DIR"
+mkdir -p "$ANDROID_HOME/cmdline-tools"
+mv "$WORK_DIR/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
 
-SDK_URL="https://dl.google.com/android/repository/commandlinetools-linux-${SDK_REVISION}_latest.zip"
+SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+# `yes` is killed by SIGPIPE once sdkmanager exits, which pipefail reports as a failure.
+yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+"$SDKMANAGER" "build-tools;$BUILD_TOOLS_VERSION"
+BUILD_TOOLS="$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION"
+echo "::endgroup::"
 
-echo "Downloading Android SDK $SDK_SHORT_VERSION (revision $SDK_REVISION)..."
-wget -q "$SDK_URL" -O cmdline-tools.zip
-
-unzip -q cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools"
-mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
-rm cmdline-tools.zip
-
-export PATH="$PATH:$ANDROID_HOME/cmdline-tools/latest/bin"
-
-# Debug (optional)
-echo "sdkmanager path:"
-which sdkmanager || { echo "sdkmanager not found"; exit 1; }
-
-# Accept licenses
-yes | sdkmanager --licenses >/dev/null 2>&1 || true
-
-# Install build-tools
-echo "Installing build-tools version $BUILD_TOOLS_VERSION..."
-sdkmanager "build-tools;$BUILD_TOOLS_VERSION"
-
-# Add build-tools to PATH
-export PATH="$PATH:$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION"
-
-echo "Decoding keystore..."
-echo "$KEYSTORE_BASE64" | base64 --decode > "$GITHUB_WORKSPACE/keystore.jks"
+printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$WORK_DIR/keystore" \
+  || fail "Input 'keystore-base64' is not valid base64"
 
 echo "Aligning APK..."
-zipalign -v -p 4 "$APK_PATH" "$GITHUB_WORKSPACE/aligned.apk"
+"$BUILD_TOOLS/zipalign" -p 4 "$APK_PATH" "$WORK_DIR/aligned.apk"
+
+# Relative to the workspace, which has a different absolute path outside the container.
+SIGNED_APK="signed.apk"
 
 echo "Signing APK..."
-apksigner sign --ks keystore.jks \
-               --ks-pass pass:"$KEYSTORE_PASSWORD" \
-               --key-pass pass:"$KEY_PASSWORD" \
-               --out "$GITHUB_WORKSPACE/signed.apk" \
-               "$GITHUB_WORKSPACE/aligned.apk"
-
-# Debugging: List files in the workspace
-echo "Listing files in the current directory ($GITHUB_WORKSPACE):"
-echo "PWD: $(pwd)"
-echo "Workspace: $GITHUB_WORKSPACE"
-ls -la "$GITHUB_WORKSPACE"
+"$BUILD_TOOLS/apksigner" sign \
+  --ks "$WORK_DIR/keystore" \
+  --ks-key-alias "$KEY_ALIAS" \
+  --ks-pass env:KEYSTORE_PASSWORD \
+  --key-pass env:KEY_PASSWORD \
+  --out "$SIGNED_APK" \
+  "$WORK_DIR/aligned.apk"
 
 echo "Verifying signed APK..."
-apksigner verify "$GITHUB_WORKSPACE/signed.apk"
+"$BUILD_TOOLS/apksigner" verify "$SIGNED_APK"
 
-echo "APK signed and verified successfully: $GITHUB_WORKSPACE/signed.apk"
+# The container runs as root; hand the outputs back to the runner user.
+for file in "$SIGNED_APK" "$SIGNED_APK.idsig"; do
+  if [ -f "$file" ]; then
+    chown --reference="$GITHUB_WORKSPACE" "$file"
+  fi
+done
 
-echo "Fixing ownership..."
-chown 1001:1001 "$GITHUB_WORKSPACE/signed.apk" || true
-chown 1001:1001 "$GITHUB_WORKSPACE/signed.apk.idsig" || true
-
-# echo "signedReleaseFile=$GITHUB_WORKSPACE/signed.apk" >> $GITHUB_OUTPUT
-echo "signedReleaseFile=signed.apk" >> $GITHUB_OUTPUT
-
-exit 0
+echo "signedReleaseFile=$SIGNED_APK" >> "$GITHUB_OUTPUT"
+echo "APK signed and verified: $SIGNED_APK"

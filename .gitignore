@@ -1,2 +1,9 @@
+# Keystores
 *.jks
+*.keystore
+*.p12
 *.b64
+
+# Build outputs
+*.apk
+*.idsig

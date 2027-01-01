@@ -1,10 +1,8 @@
 FROM eclipse-temurin:17-jdk
 
-# Install necessary tools
-RUN apt-get update && apt-get install -y wget unzip zipalign
-
-# Set working directory
-WORKDIR /action
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends unzip wget \
+    && rm -rf /var/lib/apt/lists/*
 
 COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh

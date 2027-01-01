@@ -7,3 +7,5 @@
 # Build outputs
 *.apk
 *.idsig
+
+tmp

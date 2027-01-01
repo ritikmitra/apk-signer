@@ -1,5 +1,5 @@
 name: "Sign Android APK"
-description: "Align, sign and verify Android APKs and app bundles (AAB), without Docker"
+description: "APK signer: sign Android release APK and AAB files with apksigner and zipalign. Fast Android signing, no Docker."
 author: "Ritik Mitra"
 branding:
   icon: lock

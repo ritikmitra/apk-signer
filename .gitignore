@@ -6,6 +6,7 @@
 
 # Build outputs
 *.apk
+*.aab
 *.idsig
 
 tmp

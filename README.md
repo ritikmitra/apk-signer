@@ -7,7 +7,7 @@
 Sign Android APKs and app bundles (AAB) in GitHub Actions with your own keystore. The action aligns, signs
 and verifies your release files with Google's `zipalign` and `apksigner` and Java's `jarsigner`.
 
-- **Fast:** signs a 100 MB APK in under two seconds on GitHub's Linux runners. There is no Docker image to build.
+- **Fast:** signs a 100 MB APK in about two seconds on GitHub's Linux runners. There is no Docker image to build.
 - **APK and AAB:** sign one file or many at once, in parallel.
 - **Ready for Google Play:** aligns native libraries to 16 KB pages.
 - **Works everywhere:** Linux, macOS and Windows runners.

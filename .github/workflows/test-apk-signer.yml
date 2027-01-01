@@ -12,6 +12,7 @@ jobs:
 
       - name: Sign APK
         uses: ./  # Use local action in the same repo
+        id: sign_app
         with:
           apk-path: test/app-release.apk
           keystore-base64: ${{ secrets.TEST_KEYSTORE_BASE64 }}
@@ -21,8 +22,14 @@ jobs:
           sdk-version: "12.0"
           build-tools-version : "33.0.2"
 
+      #  Print output to debug
+      - name: Debug Output Path
+        run: |
+          echo "Signed APK path: ${{ steps.sign_app.outputs.signedReleaseFile }}"
+
       - name: Upload signed APK as artifact
         uses: actions/upload-artifact@v6
         with:
-          name: signed-apk
-          path: signed.apk
+          name: android-apk-signed
+          path: ${{ steps.sign_app.outputs.signedReleaseFile }}
+          overwrite: true

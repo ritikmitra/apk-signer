@@ -1,5 +1,5 @@
 # Only a Java runtime is needed. Dependabot keeps the digest up to date.
-FROM eclipse-temurin:17-jre@sha256:7b3f930567d8ba7b2abb76dda6a57a4ee8d626e561358e59913dd10a86284acf
+FROM eclipse-temurin:25-jre@sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends unzip wget \
